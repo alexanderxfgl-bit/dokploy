@@ -59,22 +59,96 @@ export const normalizeS3Path = (prefix: string) => {
 };
 
 export const getS3Credentials = (destination: Destination) => {
-	const { accessKey, secretAccessKey, region, endpoint, provider } =
-		destination;
-	const rcloneFlags = [
-		`--s3-access-key-id="${accessKey}"`,
-		`--s3-secret-access-key="${secretAccessKey}"`,
-		`--s3-region="${region}"`,
-		`--s3-endpoint="${endpoint}"`,
-		"--s3-no-check-bucket",
-		"--s3-force-path-style",
-	];
+	return getRcloneFlags(destination);
+};
 
-	if (provider) {
-		rcloneFlags.unshift(`--s3-provider="${provider}"`);
+export const getRcloneFlags = (destination: Destination): string[] => {
+	const type = destination.destinationType || "s3";
+
+	switch (type) {
+		case "s3": {
+			const flags = [
+				`--s3-access-key-id="${destination.accessKey}"`,
+				`--s3-secret-access-key="${destination.secretAccessKey}"`,
+				`--s3-region="${destination.region || ""}"`,
+				`--s3-endpoint="${destination.endpoint}"`,
+				"--s3-no-check-bucket",
+				"--s3-force-path-style",
+			];
+			if (destination.provider) {
+				flags.unshift(`--s3-provider="${destination.provider}"`);
+			}
+			return flags;
+		}
+		case "ftp":
+			return [
+				`--ftp-host="${destination.host}"`,
+				`--ftp-port="${destination.port || "21"}"`,
+				`--ftp-user="${destination.username}"`,
+				`--ftp-pass="$(rclone obscure '${destination.password}')"`,
+			];
+		case "sftp":
+			return [
+				`--sftp-host="${destination.host}"`,
+				`--sftp-port="${destination.port || "22"}"`,
+				`--sftp-user="${destination.username}"`,
+				`--sftp-pass="$(rclone obscure '${destination.password}')"`,
+			];
+		case "google-drive":
+			return [
+				`--drive-client-id="${destination.accessKey}"`,
+				`--drive-client-secret="${destination.secretAccessKey}"`,
+				`--drive-token="${destination.token}"`,
+			];
+		case "onedrive":
+			return [
+				`--onedrive-client-id="${destination.accessKey}"`,
+				`--onedrive-client-secret="${destination.secretAccessKey}"`,
+				`--onedrive-token="${destination.token}"`,
+			];
+		case "azure-blob":
+			return [
+				`--azureblob-account="${destination.accessKey}"`,
+				`--azureblob-key="${destination.secretAccessKey}"`,
+			];
+		case "backblaze-b2":
+			return [
+				`--b2-account="${destination.accessKey}"`,
+				`--b2-key="${destination.secretAccessKey}"`,
+			];
+		case "webdav":
+			return [
+				`--webdav-url="${destination.endpoint}"`,
+				`--webdav-user="${destination.username}"`,
+				`--webdav-pass="$(rclone obscure '${destination.password}')"`,
+			];
+		default:
+			throw new Error(`Unsupported destination type: ${type}`);
 	}
+};
 
-	return rcloneFlags;
+export const getRcloneRemote = (destination: Destination): string => {
+	const type = destination.destinationType || "s3";
+	switch (type) {
+		case "s3":
+			return `:s3:${destination.bucket}`;
+		case "ftp":
+			return `:ftp:`;
+		case "sftp":
+			return `:sftp:`;
+		case "google-drive":
+			return `:drive:`;
+		case "onedrive":
+			return `:onedrive:`;
+		case "azure-blob":
+			return `:azureblob:${destination.bucket}`;
+		case "backblaze-b2":
+			return `:b2:${destination.bucket}`;
+		case "webdav":
+			return `:webdav:`;
+		default:
+			throw new Error(`Unsupported destination type: ${type}`);
+	}
 };
 
 export const getPostgresBackupCommand = (

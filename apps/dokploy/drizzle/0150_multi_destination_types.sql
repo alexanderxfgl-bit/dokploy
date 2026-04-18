@@ -1,0 +1,11 @@
+ALTER TABLE "destination" ADD COLUMN "destinationType" text DEFAULT 's3' NOT NULL;
+ALTER TABLE "destination" ADD COLUMN "host" text;
+ALTER TABLE "destination" ADD COLUMN "port" text;
+ALTER TABLE "destination" ADD COLUMN "username" text;
+ALTER TABLE "destination" ADD COLUMN "password" text;
+ALTER TABLE "destination" ADD COLUMN "token" text;
+ALTER TABLE "destination" ALTER COLUMN "accessKey" DROP NOT NULL;
+ALTER TABLE "destination" ALTER COLUMN "secretAccessKey" DROP NOT NULL;
+ALTER TABLE "destination" ALTER COLUMN "bucket" DROP NOT NULL;
+ALTER TABLE "destination" ALTER COLUMN "region" DROP NOT NULL;
+ALTER TABLE "destination" ALTER COLUMN "endpoint" DROP NOT NULL;

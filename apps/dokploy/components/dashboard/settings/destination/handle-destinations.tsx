@@ -35,16 +35,31 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { api } from "@/utils/api";
-import { S3_PROVIDERS } from "./constants";
+import { DESTINATION_TYPES, S3_PROVIDERS } from "./constants";
 
 const addDestination = z.object({
 	name: z.string().min(1, "Name is required"),
-	provider: z.string().min(1, "Provider is required"),
-	accessKeyId: z.string().min(1, "Access Key Id is required"),
-	secretAccessKey: z.string().min(1, "Secret Access Key is required"),
-	bucket: z.string().min(1, "Bucket is required"),
-	region: z.string(),
-	endpoint: z.string().min(1, "Endpoint is required"),
+	destinationType: z.enum([
+		"s3",
+		"ftp",
+		"sftp",
+		"google-drive",
+		"onedrive",
+		"azure-blob",
+		"backblaze-b2",
+		"webdav",
+	]),
+	provider: z.string().optional(),
+	accessKey: z.string().optional(),
+	secretAccessKey: z.string().optional(),
+	bucket: z.string().optional(),
+	region: z.string().optional(),
+	endpoint: z.string().optional(),
+	host: z.string().optional(),
+	port: z.string().optional(),
+	username: z.string().optional(),
+	password: z.string().optional(),
+	token: z.string().optional(),
 	serverId: z.string().optional(),
 });
 
@@ -82,26 +97,41 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 
 	const form = useForm<AddDestination>({
 		defaultValues: {
+			destinationType: "s3",
 			provider: "",
-			accessKeyId: "",
+			accessKey: "",
 			bucket: "",
 			name: "",
 			region: "",
 			secretAccessKey: "",
 			endpoint: "",
+			host: "",
+			port: "",
+			username: "",
+			password: "",
+			token: "",
 		},
 		resolver: zodResolver(addDestination),
 	});
+
+	const selectedType = form.watch("destinationType");
+
 	useEffect(() => {
 		if (destination) {
 			form.reset({
 				name: destination.name,
+				destinationType: (destination as any).destinationType || "s3",
 				provider: destination.provider || "",
-				accessKeyId: destination.accessKey,
-				secretAccessKey: destination.secretAccessKey,
-				bucket: destination.bucket,
-				region: destination.region,
-				endpoint: destination.endpoint,
+				accessKey: destination.accessKey || "",
+				secretAccessKey: destination.secretAccessKey || "",
+				bucket: destination.bucket || "",
+				region: destination.region || "",
+				endpoint: destination.endpoint || "",
+				host: (destination as any).host || "",
+				port: (destination as any).port || "",
+				username: (destination as any).username || "",
+				password: (destination as any).password || "",
+				token: (destination as any).token || "",
 			});
 		} else {
 			form.reset();
@@ -110,15 +140,21 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 
 	const onSubmit = async (data: AddDestination) => {
 		await mutateAsync({
+			destinationType: data.destinationType,
 			provider: data.provider || "",
-			accessKey: data.accessKeyId,
-			bucket: data.bucket,
-			endpoint: data.endpoint,
+			accessKey: data.accessKey || "",
+			bucket: data.bucket || "",
+			endpoint: data.endpoint || "",
 			name: data.name,
-			region: data.region,
-			secretAccessKey: data.secretAccessKey,
+			region: data.region || "",
+			secretAccessKey: data.secretAccessKey || "",
 			destinationId: destinationId || "",
-		})
+			host: data.host || "",
+			port: data.port || "",
+			username: data.username || "",
+			password: data.password || "",
+			token: data.token || "",
+		} as any)
 			.then(async () => {
 				toast.success(`Destination ${destinationId ? "Updated" : "Created"}`);
 				await utils.destination.all.invalidate();
@@ -135,13 +171,8 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 	};
 
 	const handleTestConnection = async (serverId?: string) => {
-		const result = await form.trigger([
-			"provider",
-			"accessKeyId",
-			"secretAccessKey",
-			"bucket",
-			"endpoint",
-		]);
+		const fieldsToValidate = getRequiredFields(selectedType);
+		const result = await form.trigger(fieldsToValidate as any);
 
 		if (!result) {
 			const errors = form.formState.errors;
@@ -161,31 +192,28 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 			return;
 		}
 
-		const provider = form.getValues("provider");
-		const accessKey = form.getValues("accessKeyId");
-		const secretKey = form.getValues("secretAccessKey");
-		const bucket = form.getValues("bucket");
-		const endpoint = form.getValues("endpoint");
-		const region = form.getValues("region");
-
-		const connectionString = `:s3,provider=${provider},access_key_id=${accessKey},secret_access_key=${secretKey},endpoint=${endpoint}${region ? `,region=${region}` : ""}:${bucket}`;
-
 		await testConnection({
-			provider,
-			accessKey,
-			bucket,
-			endpoint,
+			destinationType: selectedType,
+			provider: form.getValues("provider") || "",
+			accessKey: form.getValues("accessKey") || "",
+			bucket: form.getValues("bucket") || "",
+			endpoint: form.getValues("endpoint") || "",
 			name: "Test",
-			region,
-			secretAccessKey: secretKey,
+			region: form.getValues("region") || "",
+			secretAccessKey: form.getValues("secretAccessKey") || "",
+			host: form.getValues("host") || "",
+			port: form.getValues("port") || "",
+			username: form.getValues("username") || "",
+			password: form.getValues("password") || "",
+			token: form.getValues("token") || "",
 			serverId,
-		})
+		} as any)
 			.then(() => {
 				toast.success("Connection Success");
 			})
 			.catch((e) => {
 				toast.error("Error connecting to provider", {
-					description: `${e.message}\n\nTry manually: rclone ls ${connectionString}`,
+					description: e.message,
 				});
 			});
 	};
@@ -214,9 +242,8 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 						{destinationId ? "Update" : "Add"} Destination
 					</DialogTitle>
 					<DialogDescription>
-						In this section, you can configure and add new destinations for your
-						backups. Please ensure that you provide the correct information to
-						guarantee secure and efficient storage.
+						Configure a backup destination. Select the type and provide the
+						required credentials.
 					</DialogDescription>
 				</DialogHeader>
 				{(isError || isErrorConnection) && (
@@ -234,130 +261,69 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 						<FormField
 							control={form.control}
 							name="name"
-							render={({ field }) => {
-								return (
-									<FormItem>
-										<FormLabel>Name</FormLabel>
-										<FormControl>
-											<Input placeholder={"S3 Bucket"} {...field} />
-										</FormControl>
-										<FormMessage />
-									</FormItem>
-								);
-							}}
-						/>
-						<FormField
-							control={form.control}
-							name="provider"
-							render={({ field }) => {
-								return (
-									<FormItem>
-										<FormLabel>Provider</FormLabel>
-										<FormControl>
-											<Select
-												onValueChange={field.onChange}
-												defaultValue={field.value}
-												value={field.value}
-											>
-												<FormControl>
-													<SelectTrigger>
-														<SelectValue placeholder="Select a S3 Provider" />
-													</SelectTrigger>
-												</FormControl>
-												<SelectContent>
-													{S3_PROVIDERS.map((s3Provider) => (
-														<SelectItem
-															key={s3Provider.key}
-															value={s3Provider.key}
-														>
-															{s3Provider.name}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-										</FormControl>
-										<FormMessage />
-									</FormItem>
-								);
-							}}
+							render={({ field }) => (
+								<FormItem>
+									<FormLabel>Name</FormLabel>
+									<FormControl>
+										<Input placeholder={"My Backup Destination"} {...field} />
+									</FormControl>
+									<FormMessage />
+								</FormItem>
+							)}
 						/>
 
 						<FormField
 							control={form.control}
-							name="accessKeyId"
-							render={({ field }) => {
-								return (
-									<FormItem>
-										<FormLabel>Access Key Id</FormLabel>
-										<FormControl>
-											<Input placeholder={"xcas41dasde"} {...field} />
-										</FormControl>
-										<FormMessage />
-									</FormItem>
-								);
-							}}
-						/>
-						<FormField
-							control={form.control}
-							name="secretAccessKey"
+							name="destinationType"
 							render={({ field }) => (
 								<FormItem>
-									<div className="space-y-0.5">
-										<FormLabel>Secret Access Key</FormLabel>
-									</div>
+									<FormLabel>Destination Type</FormLabel>
 									<FormControl>
-										<Input placeholder={"asd123asdasw"} {...field} />
+										<Select
+											onValueChange={(val) => {
+												field.onChange(val);
+											}}
+											defaultValue={field.value}
+											value={field.value}
+										>
+											<FormControl>
+												<SelectTrigger>
+													<SelectValue placeholder="Select destination type" />
+												</SelectTrigger>
+											</FormControl>
+											<SelectContent>
+												{DESTINATION_TYPES.map((dt) => (
+													<SelectItem key={dt.key} value={dt.key}>
+														{dt.name}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
 									</FormControl>
 									<FormMessage />
 								</FormItem>
 							)}
 						/>
-						<FormField
-							control={form.control}
-							name="bucket"
-							render={({ field }) => (
-								<FormItem>
-									<div className="space-y-0.5">
-										<FormLabel>Bucket</FormLabel>
-									</div>
-									<FormControl>
-										<Input placeholder={"dokploy-bucket"} {...field} />
-									</FormControl>
-									<FormMessage />
-								</FormItem>
-							)}
-						/>
-						<FormField
-							control={form.control}
-							name="region"
-							render={({ field }) => (
-								<FormItem>
-									<div className="space-y-0.5">
-										<FormLabel>Region</FormLabel>
-									</div>
-									<FormControl>
-										<Input placeholder={"us-east-1"} {...field} />
-									</FormControl>
-									<FormMessage />
-								</FormItem>
-							)}
-						/>
-						<FormField
-							control={form.control}
-							name="endpoint"
-							render={({ field }) => (
-								<FormItem>
-									<FormLabel>Endpoint</FormLabel>
-									<FormControl>
-										<Input
-											placeholder={"https://us.bucket.aws/s3"}
-											{...field}
-										/>
-									</FormControl>
-									<FormMessage />
-								</FormItem>
-							)}
-						/>
+
+						{selectedType === "s3" && <S3Fields form={form} />}
+						{(selectedType === "ftp" || selectedType === "sftp") && (
+							<FTPFields form={form} type={selectedType} />
+						)}
+						{selectedType === "google-drive" && (
+							<OAuthFields form={form} label="Google Drive" />
+						)}
+						{selectedType === "onedrive" && (
+							<OAuthFields form={form} label="OneDrive" />
+						)}
+						{selectedType === "azure-blob" && (
+							<AzureFields form={form} />
+						)}
+						{selectedType === "backblaze-b2" && (
+							<B2Fields form={form} />
+						)}
+						{selectedType === "webdav" && (
+							<WebDAVFields form={form} />
+						)}
 					</form>
 
 					<DialogFooter
@@ -369,8 +335,7 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 						{isCloud ? (
 							<div className="flex flex-col gap-4 border p-2 rounded-lg">
 								<span className="text-sm text-muted-foreground">
-									Select a server to test the destination. If you don't have a
-									server choose the default one.
+									Select a server to test the destination.
 								</span>
 								<FormField
 									control={form.control}
@@ -402,7 +367,6 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 													</SelectContent>
 												</Select>
 											</FormControl>
-
 											<FormMessage />
 										</FormItem>
 									)}
@@ -444,3 +408,387 @@ export const HandleDestinations = ({ destinationId }: Props) => {
 		</Dialog>
 	);
 };
+
+function getRequiredFields(type: string): string[] {
+	switch (type) {
+		case "s3":
+			return ["provider", "accessKey", "secretAccessKey", "bucket", "endpoint"];
+		case "ftp":
+		case "sftp":
+			return ["host", "username", "password"];
+		case "google-drive":
+		case "onedrive":
+			return ["accessKey", "secretAccessKey", "token"];
+		case "azure-blob":
+			return ["accessKey", "secretAccessKey", "bucket"];
+		case "backblaze-b2":
+			return ["accessKey", "secretAccessKey", "bucket"];
+		case "webdav":
+			return ["endpoint", "username", "password"];
+		default:
+			return [];
+	}
+}
+
+import type { UseFormReturn } from "react-hook-form";
+
+function S3Fields({ form }: { form: UseFormReturn<AddDestination> }) {
+	return (
+		<>
+			<FormField
+				control={form.control}
+				name="provider"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>S3 Provider</FormLabel>
+						<FormControl>
+							<Select
+								onValueChange={field.onChange}
+								defaultValue={field.value}
+								value={field.value}
+							>
+								<FormControl>
+									<SelectTrigger>
+										<SelectValue placeholder="Select a S3 Provider" />
+									</SelectTrigger>
+								</FormControl>
+								<SelectContent>
+									{S3_PROVIDERS.map((s3Provider) => (
+										<SelectItem key={s3Provider.key} value={s3Provider.key}>
+											{s3Provider.name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="accessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Access Key Id</FormLabel>
+						<FormControl>
+							<Input placeholder={"xcas41dasde"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="secretAccessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Secret Access Key</FormLabel>
+						<FormControl>
+							<Input placeholder={"asd123asdasw"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="bucket"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Bucket</FormLabel>
+						<FormControl>
+							<Input placeholder={"dokploy-bucket"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="region"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Region</FormLabel>
+						<FormControl>
+							<Input placeholder={"us-east-1"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="endpoint"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Endpoint</FormLabel>
+						<FormControl>
+							<Input placeholder={"https://us.bucket.aws/s3"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+		</>
+	);
+}
+
+function FTPFields({
+	form,
+	type,
+}: {
+	form: UseFormReturn<AddDestination>;
+	type: string;
+}) {
+	return (
+		<>
+			<FormField
+				control={form.control}
+				name="host"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Host</FormLabel>
+						<FormControl>
+							<Input placeholder={"ftp.example.com"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="port"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Port</FormLabel>
+						<FormControl>
+							<Input placeholder={type === "sftp" ? "22" : "21"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="username"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Username</FormLabel>
+						<FormControl>
+							<Input placeholder={"user"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="password"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Password</FormLabel>
+						<FormControl>
+							<Input type="password" placeholder={"••••••••"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+		</>
+	);
+}
+
+function OAuthFields({
+	form,
+	label,
+}: {
+	form: UseFormReturn<AddDestination>;
+	label: string;
+}) {
+	return (
+		<>
+			<FormField
+				control={form.control}
+				name="accessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Client ID</FormLabel>
+						<FormControl>
+							<Input placeholder={`${label} Client ID`} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="secretAccessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Client Secret</FormLabel>
+						<FormControl>
+							<Input placeholder={`${label} Client Secret`} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="token"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>OAuth Token</FormLabel>
+						<FormControl>
+							<Input
+								type="password"
+								placeholder={"Paste OAuth access token JSON"}
+								{...field}
+							/>
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+		</>
+	);
+}
+
+function AzureFields({ form }: { form: UseFormReturn<AddDestination> }) {
+	return (
+		<>
+			<FormField
+				control={form.control}
+				name="accessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Account Name</FormLabel>
+						<FormControl>
+							<Input placeholder={"myazureaccount"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="secretAccessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Access Key</FormLabel>
+						<FormControl>
+							<Input type="password" placeholder={"••••••••"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="bucket"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Container Name</FormLabel>
+						<FormControl>
+							<Input placeholder={"my-container"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+		</>
+	);
+}
+
+function B2Fields({ form }: { form: UseFormReturn<AddDestination> }) {
+	return (
+		<>
+			<FormField
+				control={form.control}
+				name="accessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Account ID</FormLabel>
+						<FormControl>
+							<Input placeholder={"B2 Account ID"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="secretAccessKey"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Application Key</FormLabel>
+						<FormControl>
+							<Input type="password" placeholder={"••••••••"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="bucket"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Bucket Name</FormLabel>
+						<FormControl>
+							<Input placeholder={"my-b2-bucket"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+		</>
+	);
+}
+
+function WebDAVFields({ form }: { form: UseFormReturn<AddDestination> }) {
+	return (
+		<>
+			<FormField
+				control={form.control}
+				name="endpoint"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>WebDAV URL</FormLabel>
+						<FormControl>
+							<Input placeholder={"https://dav.example.com"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="username"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Username</FormLabel>
+						<FormControl>
+							<Input placeholder={"user"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+			<FormField
+				control={form.control}
+				name="password"
+				render={({ field }) => (
+					<FormItem>
+						<FormLabel>Password</FormLabel>
+						<FormControl>
+							<Input type="password" placeholder={"••••••••"} {...field} />
+						</FormControl>
+						<FormMessage />
+					</FormItem>
+				)}
+			/>
+		</>
+	);
+}

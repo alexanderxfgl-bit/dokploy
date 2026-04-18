@@ -131,3 +131,41 @@ export const S3_PROVIDERS: Array<{
 		name: "Any other S3 compatible provider",
 	},
 ];
+
+export const DESTINATION_TYPES: Array<{
+	key: string;
+	name: string;
+}> = [
+	{
+		key: "s3",
+		name: "S3 Compatible Storage",
+	},
+	{
+		key: "ftp",
+		name: "FTP",
+	},
+	{
+		key: "sftp",
+		name: "SFTP",
+	},
+	{
+		key: "google-drive",
+		name: "Google Drive",
+	},
+	{
+		key: "onedrive",
+		name: "OneDrive",
+	},
+	{
+		key: "azure-blob",
+		name: "Azure Blob Storage",
+	},
+	{
+		key: "backblaze-b2",
+		name: "Backblaze B2",
+	},
+	{
+		key: "webdav",
+		name: "WebDAV",
+	},
+];

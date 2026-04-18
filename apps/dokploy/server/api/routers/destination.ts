@@ -3,6 +3,8 @@ import {
 	execAsync,
 	execAsyncRemote,
 	findDestinationById,
+	getRcloneFlags,
+	getRcloneRemote,
 	IS_CLOUD,
 	removeDestinationById,
 	updateDestinationById,
@@ -47,26 +49,17 @@ export const destinationRouter = createTRPCRouter({
 	testConnection: withPermission("destination", "create")
 		.input(apiCreateDestination)
 		.mutation(async ({ input }) => {
-			const { secretAccessKey, bucket, region, endpoint, accessKey, provider } =
-				input;
 			try {
-				const rcloneFlags = [
-					`--s3-access-key-id="${accessKey}"`,
-					`--s3-secret-access-key="${secretAccessKey}"`,
-					`--s3-region="${region}"`,
-					`--s3-endpoint="${endpoint}"`,
-					"--s3-no-check-bucket",
-					"--s3-force-path-style",
-					"--retries 1",
-					"--low-level-retries 1",
-					"--timeout 10s",
-					"--contimeout 5s",
-				];
-				if (provider) {
-					rcloneFlags.unshift(`--s3-provider="${provider}"`);
-				}
-				const rcloneDestination = `:s3:${bucket}`;
-				const rcloneCommand = `rclone ls ${rcloneFlags.join(" ")} "${rcloneDestination}"`;
+				const dest = {
+					...input,
+					destinationType: input.destinationType || "s3",
+					organizationId: "",
+					destinationId: "",
+					createdAt: new Date(),
+				};
+				const rcloneFlags = getRcloneFlags(dest as any);
+				const rcloneRemote = getRcloneRemote(dest as any);
+				const rcloneCommand = `rclone ls ${rcloneFlags.join(" ")} "${rcloneRemote}" --max-depth 1`;
 
 				if (IS_CLOUD && !input.serverId) {
 					throw new TRPCError({
